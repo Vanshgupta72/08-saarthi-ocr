@@ -1,0 +1,89 @@
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+import torch
+from PIL import Image
+
+from src.model import DevnagriCNN
+from src.data import load_datasets
+from src.engine import load_checkpoint
+from src.predict import predict_single
+
+
+def _make_split(root: Path, split: str, classes=("अ", "आ"), count=2):
+    for class_name in classes:
+        folder = root / split / class_name
+        folder.mkdir(parents=True, exist_ok=True)
+        for index in range(count):
+            Image.new("L", (24, 24), color=(index + 1) * 50).save(folder / f"{index}.png")
+
+
+def test_model_output_shape_and_forward():
+    model = DevnagriCNN(num_classes=46)
+    output = model(torch.randn(3, 1, 32, 32))
+    assert output.shape == (3, 46)
+
+
+def test_train_test_imagefolder_loads_and_class_mapping_matches(tmp_path):
+    _make_split(tmp_path, "train")
+    _make_split(tmp_path, "test")
+    train, test = load_datasets(tmp_path)
+    assert train.classes == test.classes == ["अ", "आ"]
+    assert len(train) == len(test) == 4
+
+
+def test_mismatched_class_folders_rejected(tmp_path):
+    _make_split(tmp_path, "train", classes=("अ", "आ"))
+    _make_split(tmp_path, "test", classes=("अ", "इ"))
+    with pytest.raises(ValueError, match="do not match"):
+        load_datasets(tmp_path)
+
+
+def test_missing_split_rejected(tmp_path):
+    (tmp_path / "train").mkdir()
+    with pytest.raises(FileNotFoundError):
+        load_datasets(tmp_path)
+
+
+def test_checkpoint_roundtrip_preserves_class_order(tmp_path):
+    path = tmp_path / "model.pth"
+    model = DevnagriCNN(2)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["आ", "अ"],
+        "image_size": 32,
+        "mean": (0.5,),
+        "std": (0.5,),
+    }, path)
+    loaded, checkpoint, device = load_checkpoint(path, torch.device("cpu"))
+    assert checkpoint["classes"] == ["आ", "अ"]
+    assert loaded.training is False
+
+
+def test_prediction_uses_checkpoint_classes(tmp_path):
+    model_path = tmp_path / "model.pth"
+    image_path = tmp_path / "sample.png"
+    model = DevnagriCNN(2)
+    # Force class index 0 to win, proving inference uses checkpoint metadata.
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.zero_()
+        model.classifier[-1].bias[0] = 5.0
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["विशेष-अ", "विशेष-आ"],
+        "image_size": 32,
+        "mean": (0.5,),
+        "std": (0.5,),
+    }, model_path)
+    Image.new("RGB", (40, 40), "white").save(image_path)
+    result = predict_single(image_path, model_path)
+    assert result["character"] == "विशेष-अ"
+    assert result["class_index"] == 0
+    assert 0 <= result["confidence"] <= 1
+
+
+def test_missing_checkpoint_has_actionable_error(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Train the model first"):
+        load_checkpoint(tmp_path / "missing.pth", torch.device("cpu"))
