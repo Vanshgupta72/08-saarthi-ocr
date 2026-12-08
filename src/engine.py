@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import math
 import torch
 from torch import nn
 
@@ -45,10 +46,11 @@ def run_epoch(model, loader, criterion, device, optimizer=None):
 
 def train_model(data_dir, epochs=10, learning_rate=0.001, batch_size=64,
                 num_workers=0, save_path=DEFAULT_MODEL_PATH):
-    if epochs < 1:
-        raise ValueError("epochs must be at least 1.")
-    if learning_rate <= 0:
-        raise ValueError("learning_rate must be positive.")
+    if isinstance(epochs, bool) or not isinstance(epochs, int) or epochs < 1:
+        raise ValueError("epochs must be a positive integer.")
+    if (isinstance(learning_rate, bool) or not isinstance(learning_rate, (int, float))
+            or not math.isfinite(float(learning_rate)) or learning_rate <= 0):
+        raise ValueError("learning_rate must be a finite positive number.")
 
     train_loader, val_loader, _, classes = create_loaders(
         data_dir, batch_size=batch_size, num_workers=num_workers
@@ -89,11 +91,9 @@ def load_checkpoint(model_path, device=None):
     model_path = Path(model_path)
     if not model_path.is_file():
         raise FileNotFoundError(f"Model checkpoint not found: {model_path}. Train the model first.")
-    try:
-        # Checkpoints are produced by this project and contain tensors plus basic metadata.
-        checkpoint = torch.load(model_path, map_location=device, weights_only=True)
-    except TypeError:
-        checkpoint = torch.load(model_path, map_location=device)
+
+    # weights_only prevents arbitrary Python object deserialization from checkpoints.
+    checkpoint = torch.load(model_path, map_location=device, weights_only=True)
     required = {"model_state_dict", "classes", "image_size", "mean", "std"}
     if not isinstance(checkpoint, dict) or not required.issubset(checkpoint):
         raise ValueError(
@@ -101,8 +101,21 @@ def load_checkpoint(model_path, device=None):
             "legacy raw state_dict files do not contain the required class mapping."
         )
     classes = checkpoint["classes"]
-    if not isinstance(classes, list) or not classes:
-        raise ValueError("Checkpoint has invalid class metadata.")
+    if (not isinstance(classes, list) or not classes
+            or any(not isinstance(name, str) or not name.strip() for name in classes)
+            or len(set(classes)) != len(classes)):
+        raise ValueError("Checkpoint has invalid or duplicate class metadata.")
+    image_size = checkpoint["image_size"]
+    if isinstance(image_size, bool) or not isinstance(image_size, int) or image_size < 1:
+        raise ValueError("Checkpoint has invalid image-size metadata.")
+    for key in ("mean", "std"):
+        values = checkpoint[key]
+        if (not isinstance(values, (list, tuple)) or len(values) != 1
+                or not math.isfinite(float(values[0]))):
+            raise ValueError(f"Checkpoint has invalid {key} metadata.")
+    if float(checkpoint["std"][0]) <= 0:
+        raise ValueError("Checkpoint standard deviation must be positive.")
+
     model = DevnagriCNN(num_classes=len(classes)).to(device)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
