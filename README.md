@@ -1,5 +1,7 @@
 # Saarthi OCR — Devanagari Character Classifier
 
+[![CI](https://github.com/Vanshgupta72/08-saarthi-ocr/actions/workflows/ci.yml/badge.svg)](https://github.com/Vanshgupta72/08-saarthi-ocr/actions/workflows/ci.yml)
+
 A PyTorch CNN for **single-character image classification** of Devanagari
 digits/characters. This is a character classifier, not a full-page OCR engine:
 it does not detect text regions, segment lines/words, or reconstruct sentences.
