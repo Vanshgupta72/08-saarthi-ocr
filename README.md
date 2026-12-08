@@ -40,6 +40,24 @@ The checkpoint stores the class mapping used during training. The workflow class
 - PyTorch and a matching torchvision build
 - Pillow
 
+Create and activate a virtual environment first:
+
+**Windows PowerShell**
+
+```powershell
+py -m venv .venv
+.\\.venv\\Scripts\\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
 Install a PyTorch/torchvision pair appropriate for your operating system and
 CUDA version using the official PyTorch installation selector, then install:
 
