@@ -18,6 +18,22 @@ it does not detect text regions, segment lines/words, or reconstruct sentences.
 - Device selection supports CUDA when available and CPU otherwise.
 - Prediction reports the checkpoint's character, class index, and softmax confidence.
 
+## Inference and training workflow
+
+```mermaid
+flowchart TD
+    A[Character image dataset] --> B[ImageFolder class mapping]
+    B --> C[Grayscale and resize preprocessing]
+    C --> D[Train / validation split]
+    D --> E[CNN training]
+    E --> F[Best validation-loss checkpoint]
+    F --> G[Held-out test evaluation]
+    F --> H[Single-character prediction]
+    H --> I[Class label and softmax score]
+```
+
+The checkpoint stores the class mapping used during training. The workflow classifies one supplied character image; it does not locate or segment text on a page.
+
 ## Requirements
 
 - Python 3.10+
