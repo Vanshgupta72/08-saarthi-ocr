@@ -101,19 +101,29 @@ def load_checkpoint(model_path, device=None):
             "legacy raw state_dict files do not contain the required class mapping."
         )
     classes = checkpoint["classes"]
-    if (not isinstance(classes, list) or not classes
+    if (not isinstance(classes, list) or len(classes) < 2
             or any(not isinstance(name, str) or not name.strip() for name in classes)
             or len(set(classes)) != len(classes)):
         raise ValueError("Checkpoint has invalid or duplicate class metadata.")
+
     image_size = checkpoint["image_size"]
-    if isinstance(image_size, bool) or not isinstance(image_size, int) or image_size < 1:
+    if (isinstance(image_size, bool) or not isinstance(image_size, int)
+            or not 1 <= image_size <= 1024):
         raise ValueError("Checkpoint has invalid image-size metadata.")
+
+    normalized_metadata = {}
     for key in ("mean", "std"):
         values = checkpoint[key]
-        if (not isinstance(values, (list, tuple)) or len(values) != 1
-                or not math.isfinite(float(values[0]))):
+        if not isinstance(values, (list, tuple)) or len(values) != 1:
             raise ValueError(f"Checkpoint has invalid {key} metadata.")
-    if float(checkpoint["std"][0]) <= 0:
+        value = values[0]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"Checkpoint has invalid {key} metadata.")
+        if not math.isfinite(float(value)):
+            raise ValueError(f"Checkpoint has invalid {key} metadata.")
+        normalized_metadata[key] = float(value)
+
+    if normalized_metadata["std"] <= 0:
         raise ValueError("Checkpoint standard deviation must be positive.")
 
     model = DevnagriCNN(num_classes=len(classes)).to(device)
