@@ -87,3 +87,25 @@ def test_prediction_uses_checkpoint_classes(tmp_path):
 def test_missing_checkpoint_has_actionable_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="Train the model first"):
         load_checkpoint(tmp_path / "missing.pth", torch.device("cpu"))
+
+
+@pytest.mark.parametrize("bad_learning_rate", [float("nan"), float("inf"), 0, -0.1, True])
+def test_train_rejects_invalid_learning_rate_before_dataset_access(tmp_path, bad_learning_rate):
+    from src.engine import train_model
+
+    with pytest.raises(ValueError, match="finite positive"):
+        train_model(tmp_path / "missing-data", learning_rate=bad_learning_rate)
+
+
+def test_checkpoint_rejects_invalid_normalization_metadata(tmp_path):
+    path = tmp_path / "invalid-model.pth"
+    model = DevnagriCNN(2)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["अ", "आ"],
+        "image_size": 32,
+        "mean": (0.5,),
+        "std": (float("nan"),),
+    }, path)
+    with pytest.raises(ValueError, match="invalid std metadata"):
+        load_checkpoint(path, torch.device("cpu"))
