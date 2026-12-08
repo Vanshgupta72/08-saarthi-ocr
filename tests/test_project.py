@@ -109,3 +109,48 @@ def test_checkpoint_rejects_invalid_normalization_metadata(tmp_path):
     }, path)
     with pytest.raises(ValueError, match="invalid std metadata"):
         load_checkpoint(path, torch.device("cpu"))
+
+
+
+@pytest.mark.parametrize("bad_std", [None, "not-a-number", True])
+def test_checkpoint_rejects_malformed_normalization_metadata(tmp_path, bad_std):
+    path = tmp_path / "invalid-metadata.pth"
+    model = DevnagriCNN(2)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["अ", "आ"],
+        "image_size": 32,
+        "mean": (0.5,),
+        "std": (bad_std,),
+    }, path)
+    with pytest.raises(ValueError, match="invalid std metadata"):
+        load_checkpoint(path, torch.device("cpu"))
+
+
+def test_checkpoint_requires_at_least_two_classes(tmp_path):
+    path = tmp_path / "one-class.pth"
+    model = DevnagriCNN(1)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["अ"],
+        "image_size": 32,
+        "mean": (0.5,),
+        "std": (0.5,),
+    }, path)
+    with pytest.raises(ValueError, match="class metadata"):
+        load_checkpoint(path, torch.device("cpu"))
+
+
+@pytest.mark.parametrize("bad_image_size", [0, -1, 1025, True, 32.0])
+def test_checkpoint_rejects_invalid_image_size_metadata(tmp_path, bad_image_size):
+    path = tmp_path / "invalid-size.pth"
+    model = DevnagriCNN(2)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "classes": ["अ", "आ"],
+        "image_size": bad_image_size,
+        "mean": (0.5,),
+        "std": (0.5,),
+    }, path)
+    with pytest.raises(ValueError, match="image-size metadata"):
+        load_checkpoint(path, torch.device("cpu"))
