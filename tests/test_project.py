@@ -7,7 +7,7 @@ from PIL import Image
 
 from src.model import DevnagriCNN
 from src.data import load_datasets
-from src.engine import load_checkpoint
+from src.engine import _save_checkpoint_atomic, load_checkpoint
 from src.predict import predict_single
 
 
@@ -61,6 +61,32 @@ def test_checkpoint_roundtrip_preserves_class_order(tmp_path):
     assert loaded.training is False
 
 
+def test_atomic_checkpoint_save_writes_loadable_file(tmp_path):
+    path = tmp_path / "nested" / "model.pth"
+    payload = {"classes": ["अ", "आ"], "epoch": 3}
+
+    _save_checkpoint_atomic(payload, path)
+
+    assert torch.load(path, weights_only=True) == payload
+    assert list(path.parent.glob(".model.pth.*.tmp")) == []
+
+
+def test_failed_checkpoint_write_preserves_previous_checkpoint(tmp_path, monkeypatch):
+    path = tmp_path / "model.pth"
+    path.write_bytes(b"previous-valid-checkpoint")
+
+    def fail_save(*args, **kwargs):
+        raise OSError("simulated disk write failure")
+
+    monkeypatch.setattr("src.engine.torch.save", fail_save)
+
+    with pytest.raises(OSError, match="simulated disk write failure"):
+        _save_checkpoint_atomic({"epoch": 4}, path)
+
+    assert path.read_bytes() == b"previous-valid-checkpoint"
+    assert list(tmp_path.glob(".model.pth.*.tmp")) == []
+
+
 def test_prediction_uses_checkpoint_classes(tmp_path):
     model_path = tmp_path / "model.pth"
     image_path = tmp_path / "sample.png"
@@ -109,7 +135,6 @@ def test_checkpoint_rejects_invalid_normalization_metadata(tmp_path):
     }, path)
     with pytest.raises(ValueError, match="invalid std metadata"):
         load_checkpoint(path, torch.device("cpu"))
-
 
 
 @pytest.mark.parametrize("bad_std", [None, "not-a-number", True])
