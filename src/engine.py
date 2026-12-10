@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 import math
+import os
+import tempfile
+
 import torch
 from torch import nn
 
@@ -44,6 +47,29 @@ def run_epoch(model, loader, criterion, device, optimizer=None):
     return total_loss / total_samples, total_correct / total_samples
 
 
+def _save_checkpoint_atomic(checkpoint, save_path: str | Path):
+    """Write a checkpoint fully before replacing the previous valid file."""
+    save_path = Path(save_path)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    file_descriptor, temporary_path = tempfile.mkstemp(
+        prefix=f".{save_path.name}.",
+        suffix=".tmp",
+        dir=save_path.parent,
+    )
+    os.close(file_descriptor)
+
+    try:
+        torch.save(checkpoint, temporary_path)
+        # Same-directory replacement is atomic on supported local filesystems.
+        os.replace(temporary_path, save_path)
+    except BaseException:
+        try:
+            os.unlink(temporary_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def train_model(data_dir, epochs=10, learning_rate=0.001, batch_size=64,
                 num_workers=0, save_path=DEFAULT_MODEL_PATH):
     if isinstance(epochs, bool) or not isinstance(epochs, int) or epochs < 1:
@@ -73,7 +99,7 @@ def train_model(data_dir, epochs=10, learning_rate=0.001, batch_size=64,
         )
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            torch.save({
+            _save_checkpoint_atomic({
                 "model_state_dict": model.state_dict(),
                 "classes": classes,
                 "image_size": IMAGE_SIZE,
