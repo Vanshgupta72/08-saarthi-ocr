@@ -6,7 +6,7 @@ import torch
 from PIL import Image
 
 from src.model import DevnagriCNN
-from src.data import load_datasets
+from src.data import create_loaders, load_datasets
 from src.engine import _save_checkpoint_atomic, load_checkpoint
 from src.predict import predict_single
 
@@ -179,3 +179,24 @@ def test_checkpoint_rejects_invalid_image_size_metadata(tmp_path, bad_image_size
     }, path)
     with pytest.raises(ValueError, match="image-size metadata"):
         load_checkpoint(path, torch.device("cpu"))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"batch_size": True}, "batch_size must be a positive integer"),
+        ({"batch_size": 1.5}, "batch_size must be a positive integer"),
+        ({"batch_size": 0}, "batch_size must be a positive integer"),
+        ({"num_workers": True}, "num_workers must be a non-negative integer"),
+        ({"num_workers": 1.5}, "num_workers must be a non-negative integer"),
+        ({"num_workers": -1}, "num_workers must be a non-negative integer"),
+        ({"validation_fraction": float("nan")}, "validation_fraction must be a finite number"),
+        ({"validation_fraction": float("inf")}, "validation_fraction must be a finite number"),
+        ({"validation_fraction": True}, "validation_fraction must be a finite number"),
+    ],
+)
+def test_create_loaders_rejects_invalid_parameters_before_dataset_access(
+    tmp_path, kwargs, message
+):
+    with pytest.raises(ValueError, match=message):
+        create_loaders(tmp_path / "missing-dataset", **kwargs)
