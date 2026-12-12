@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-import random
+import math
 
 import torch
 from torch.utils.data import DataLoader, Subset, random_split
@@ -52,12 +52,19 @@ def load_datasets(data_dir: str | Path):
 
 def create_loaders(data_dir: str | Path, batch_size: int = 64, num_workers: int = 0,
                    validation_fraction: float = 0.15):
-    if batch_size < 1:
-        raise ValueError("batch_size must be at least 1.")
-    if num_workers < 0:
-        raise ValueError("num_workers cannot be negative.")
-    if not 0 < validation_fraction < 1:
-        raise ValueError("validation_fraction must be between 0 and 1.")
+    # Validate types as well as ranges before constructing DataLoaders.
+    # bool is an int subclass in Python, but is not a meaningful batch size.
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+    if isinstance(num_workers, bool) or not isinstance(num_workers, int) or num_workers < 0:
+        raise ValueError("num_workers must be a non-negative integer.")
+    if (
+        isinstance(validation_fraction, bool)
+        or not isinstance(validation_fraction, (int, float))
+        or not math.isfinite(float(validation_fraction))
+        or not 0 < validation_fraction < 1
+    ):
+        raise ValueError("validation_fraction must be a finite number between 0 and 1.")
 
     train_dataset, test_dataset = load_datasets(data_dir)
     val_size = max(1, int(round(len(train_dataset) * validation_fraction)))
